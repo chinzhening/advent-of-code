@@ -1,2 +1,9 @@
-/target/
-/scripts/
+target/
+.venv/
+__pycache__/
+.cache/
+.build/
+rust-project.json
+
+# Examples are copied from the puzzle text
+solutions/**/example.txt
