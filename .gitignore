@@ -7,3 +7,6 @@ rust-project.json
 
 # Examples are copied from the puzzle text
 solutions/**/example.txt
+
+# Puzzle data
+solutions/**/input.txt

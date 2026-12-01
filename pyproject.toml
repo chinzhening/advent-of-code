@@ -25,3 +25,4 @@ dev = [
 
 [tool.poe.tasks]
 auth = "python scripts/auth.py"
+new = "python scripts/new.py"
