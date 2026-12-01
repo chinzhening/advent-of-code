@@ -1,0 +1,10 @@
+language = "rust"
+user_agent = "github.com/chinzhening/advent-of-code by ning.chin03@gmail.com"
+
+[rust]
+compiler = "rustc"
+flags = ["--edition", "2024", "-C", "opt-level=3"]
+
+[cpp]
+compiler = "g++"
+flags = ["-std=c++23", "-O2", "-Wall"]
