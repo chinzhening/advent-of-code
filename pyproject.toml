@@ -7,7 +7,9 @@ authors = [
     { name = "Chin Zhe Ning", email = "ning.chin03@gmail.com" }
 ]
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "httpx>=0.29.0",
+]
 
 [project.scripts]
 advent-of-code = "advent_of_code:main"
