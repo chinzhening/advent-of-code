@@ -8,6 +8,7 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "beautifulsoup4>=4.15.0",
     "httpx>=0.29.0",
 ]
 
@@ -21,9 +22,16 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "poethepoet>=0.49.0",
+    "pytest>=9.2.0",
 ]
 
 [tool.poe.tasks]
 auth = "python scripts/auth.py"
 new = "python scripts/new.py"
 run = "python scripts/run.py"
+submit = "python scripts/submit.py"
+check = "pytest"
+
+[tool.pytest.ini_options]
+pythonpath = ["scripts"]
+testpaths = ["tests"]
