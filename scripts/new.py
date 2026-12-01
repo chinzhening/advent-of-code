@@ -30,8 +30,6 @@ def main() -> None:
     fetch_input(args.year, args.day)
     for language in args.lang:
         print(f"Solution: {scaffold(language, args.year, args.day)}")
-    for filename in ("example.txt", "expected.txt"):
-        (day_dir(args.year, args.day) / filename).touch()
 
 
 if __name__ == "__main__":
