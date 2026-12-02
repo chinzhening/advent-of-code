@@ -5,16 +5,28 @@
 #include <string_view>
 #include <vector>
 
+enum Op {
+  ADD,
+  MUL,
+  CONCAT,
+};
+
 class Equation {
   long long test_value;
   std::vector<long long> operands;
+  std::vector<Op> operators;
 
 private:
-  Equation(long long v, std::vector<long long> ops)
-      : test_value(v), operands(ops) {}
+  Equation(long long test_value, std::vector<long long> operands)
+      : test_value(test_value), operands(operands) {}
 
 public:
   long long get_test_value() { return test_value; }
+
+  Equation ops(std::vector<Op> ops) {
+    operators = std::move(ops);
+    return *this;
+  }
 
   bool test() { return dfs(1, operands[0]); }
 
@@ -27,9 +39,32 @@ public:
       return current == test_value;
     }
 
-    // Try + and then try *
-    return dfs(i + 1, current + operands[i]) ||
-           dfs(i + 1, current * operands[i]);
+    for (auto op : operators) {
+      long long next = current;
+
+      switch (op) {
+      case Op::ADD:
+        next += operands[i];
+        break;
+      case Op::MUL:
+        next *= operands[i];
+        break;
+      case Op::CONCAT:
+        long long multiplier = 10;
+
+        while (multiplier <= operands[i]) {
+          multiplier *= 10;
+        }
+
+        next = next * multiplier + operands[i];
+      }
+
+      if (dfs(i + 1, next)) {
+        return true;
+      }
+    }
+
+    return false;
   }
 
   static Equation from(const std::string_view &line);
@@ -66,7 +101,7 @@ Equation Equation::from(const std::string_view &line) {
   return Equation(test_value, operands);
 }
 
-std::string part1(const std::string &input) {
+long long solve(const std::string &input, std::vector<Op> ops) {
   std::string_view remaining(input);
   std::string_view line;
 
@@ -75,7 +110,7 @@ std::string part1(const std::string &input) {
   while (!remaining.empty()) {
     auto pos = remaining.find('\n');
     std::string_view line = remaining.substr(0, pos);
-    auto eq = Equation::from(line);
+    auto eq = Equation::from(line).ops(ops);
 
     if (eq.test()) {
       calibration_result += eq.get_test_value();
@@ -88,12 +123,15 @@ std::string part1(const std::string &input) {
     remaining.remove_prefix(pos + 1);
   }
 
-  return std::to_string(calibration_result);
+  return calibration_result;
+}
+
+std::string part1(const std::string &input) {
+  return std::to_string(solve(input, {ADD, MUL}));
 }
 
 std::string part2(const std::string &input) {
-  (void)input;
-  return "TODO";
+  return std::to_string(solve(input, {ADD, MUL, CONCAT}));
 }
 
 int main() {
