@@ -1,142 +1,148 @@
 #include <charconv>
 #include <iostream>
 #include <iterator>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-enum Op {
+enum class Op {
   ADD,
   MUL,
   CONCAT,
 };
 
-class Equation {
-  long long test_value;
+struct Equation {
+  long long target;
   std::vector<long long> operands;
-  std::vector<Op> operators;
-
-private:
-  Equation(long long test_value, std::vector<long long> operands)
-      : test_value(test_value), operands(operands) {}
-
-public:
-  long long get_test_value() { return test_value; }
-
-  Equation ops(std::vector<Op> ops) {
-    operators = std::move(ops);
-    return *this;
-  }
-
-  bool test() { return dfs(1, operands[0]); }
-
-  bool dfs(int i, long long current) {
-    if (current > test_value) {
-      return false;
-    }
-
-    if (i == operands.size()) {
-      return current == test_value;
-    }
-
-    for (auto op : operators) {
-      long long next = current;
-
-      switch (op) {
-      case Op::ADD:
-        next += operands[i];
-        break;
-      case Op::MUL:
-        next *= operands[i];
-        break;
-      case Op::CONCAT:
-        long long multiplier = 10;
-
-        while (multiplier <= operands[i]) {
-          multiplier *= 10;
-        }
-
-        next = next * multiplier + operands[i];
-      }
-
-      if (dfs(i + 1, next)) {
-        return true;
-      }
-    }
-
-    return false;
-  }
-
-  static Equation from(const std::string_view &line);
 };
 
-long long parse_int(std::string_view sv) {
+std::optional<long long> parse_int(std::string_view sv) {
   long long value;
-  std::from_chars(sv.data(), sv.data() + sv.size(), value);
+  const char *end = sv.data() + sv.size();
+  auto [ptr, ec] = std::from_chars(sv.data(), end, value);
+
+  if (ec != std::errc{} || ptr != end)
+    return std::nullopt;
+
   return value;
 }
 
-Equation Equation::from(const std::string_view &line) {
-  auto colon_pos = line.find(':');
-  std::string_view sv = line.substr(0, colon_pos);
-  long long test_value = parse_int(sv);
-
-  std::string_view remaining =
-      line.substr(colon_pos + 2, line.size() - colon_pos - 2);
-
-  std::vector<long long> operands;
-
-  while (!remaining.empty()) {
-    auto pos = remaining.find(' ');
-    std::string_view sv = remaining.substr(0, pos);
-    operands.push_back(parse_int(sv));
-
-    if (pos == std::string_view::npos) {
-      break;
-    }
-
-    remaining.remove_prefix(pos + 1);
+std::optional<Equation> parse_line(std::string_view line) {
+  auto colon = line.find(':');
+  if (colon == std::string_view::npos) {
+    return std::nullopt;
   }
 
-  return Equation(test_value, operands);
-}
-
-long long solve(const std::string &input, std::vector<Op> ops) {
-  std::string_view remaining(input);
-  std::string_view line;
-
-  long long calibration_result = 0LL;
-
-  while (!remaining.empty()) {
-    auto pos = remaining.find('\n');
-    std::string_view line = remaining.substr(0, pos);
-    auto eq = Equation::from(line).ops(ops);
-
-    if (eq.test()) {
-      calibration_result += eq.get_test_value();
-    }
-
-    if (pos == std::string_view::npos) {
-      break;
-    }
-
-    remaining.remove_prefix(pos + 1);
+  auto target = parse_int(line.substr(0, colon));
+  if (!target) {
+    return std::nullopt;
   }
 
-  return calibration_result;
+  Equation eq{*target, {}};
+  line.remove_prefix(colon + 1);
+
+  while (!line.empty()) {
+    if (line.front() == ' ') {
+      line.remove_prefix(1);
+      continue;
+    }
+    auto end = line.find(' ');
+    auto n = parse_int(line.substr(0, end));
+    if (!n) {
+      return std::nullopt;
+    }
+    eq.operands.push_back(*n);
+    if (end == std::string_view::npos) {
+      break;
+    }
+    line.remove_prefix(end);
+  }
+
+  if (eq.operands.empty()) {
+    return std::nullopt;
+  }
+  return eq;
 }
 
-std::string part1(const std::string &input) {
-  return std::to_string(solve(input, {ADD, MUL}));
+// Work backwards from the target: undo the last operator and recurse on the
+// remaining prefix. Most branches die immediately (divisibility / suffix
+// checks).
+bool reachable(long long target, std::span<const long long> operands,
+               std::span<const Op> ops) {
+  long long n = operands.back();
+  if (operands.size() == 1) {
+    return target == n;
+  }
+  auto rest = operands.first(operands.size() - 1);
+
+  for (Op op : ops) {
+    switch (op) {
+    case Op::ADD:
+      if (target >= n && reachable(target - n, rest, ops)) {
+        return true;
+      }
+      break;
+    case Op::MUL:
+      if (n == 0) {
+        if (target == 0) {
+          return true; // anything * 0 == 0
+        }
+      } else if (target % n == 0 && reachable(target / n, rest, ops)) {
+        return true;
+      }
+      break;
+    case Op::CONCAT: {
+      long long shift = 10;
+      while (shift <= n) {
+        shift *= 10;
+      }
+      if (target >= n && (target - n) % shift == 0 &&
+          reachable((target - n) / shift, rest, ops)) {
+        return true;
+      }
+      break;
+    }
+    }
+  }
+  return false;
 }
 
-std::string part2(const std::string &input) {
-  return std::to_string(solve(input, {ADD, MUL, CONCAT}));
+long long solve(std::string_view input, std::span<const Op> ops) {
+  long long total = 0;
+
+  while (!input.empty()) {
+    auto pos = input.find('\n');
+    std::string_view line = input.substr(0, pos);
+    input.remove_prefix(pos == std::string_view::npos ? input.size() : pos + 1);
+
+    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) {
+      line.remove_suffix(1);
+    }
+    if (line.empty()) {
+      continue;
+    }
+
+    auto eq = parse_line(line);
+    if (!eq) {
+      throw std::runtime_error("malformed line: " + std::string(line));
+    }
+    if (reachable(eq->target, eq->operands, ops)) {
+      total += eq->target;
+    }
+  }
+
+  return total;
 }
 
 int main() {
   const std::string input{std::istreambuf_iterator<char>(std::cin),
                           std::istreambuf_iterator<char>()};
-  std::cout << "Part 1: " << part1(input) << '\n';
-  std::cout << "Part 2: " << part2(input) << '\n';
+
+  constexpr Op part1_ops[] = {Op::ADD, Op::MUL};
+  constexpr Op part2_ops[] = {Op::ADD, Op::MUL, Op::CONCAT};
+
+  std::cout << "Part 1: " << solve(input, part1_ops) << '\n';
+  std::cout << "Part 2: " << solve(input, part2_ops) << '\n';
 }
