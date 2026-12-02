@@ -1,6 +1,6 @@
 use std::io;
 
-const fn position(c: char) -> i64 {
+const fn position(c: char) -> usize {
     match c {
         'r' => 0,
         'o' => 1,
@@ -12,34 +12,60 @@ const fn position(c: char) -> i64 {
     }
 }
 
-fn part1(input: &str) -> String {
-    let mut iter = input.trim().chars();
+fn distance(from: usize, to: usize) -> u64 {
+    ((to + 6 - from - 1) % 6 + 1) as u64
+}
 
-    let Some(first) = iter.next() else {
-        return "0".to_string();
-    };
+fn solve(input: &str) -> (u64, u64) {
+    let mut chars = input.trim().chars();
 
-    let mut dist = position(first);
+    let mut counts = [0u64; 6];
 
-    let mut prev = first;
+    let first = chars.next().expect("Bad input");
+    let first_id = position(first);
 
-    for curr in iter {
-        let diff = position(curr) - position(prev);
+    counts[first_id] += 1;
 
-        dist += if diff <= 0 { 6 + diff } else { diff };
+    let mut part1 = first_id as u64;
+    let mut prev = first_id;
+
+    for c in chars {
+        let curr = position(c);
+
+        counts[curr] += 1;
+
+        part1 += distance(prev, curr);
 
         prev = curr;
     }
 
-    dist.to_string()
-}
+    let mut glue = 0;
+    let mut prev = position('r');
 
-fn part2(_input: &str) -> String {
-    "TODO".to_string()
+    for curr in [0, 5, 4, 3, 2, 1] {
+        if counts[curr] == 0 {
+            continue;
+        }
+        glue += distance(prev, curr);
+
+        prev = curr;
+    }
+
+    let repeated = counts
+        .iter()
+        .map(|&count| count.saturating_sub(1))
+        .sum::<u64>();
+
+    let part2 = glue + repeated * 6;
+
+    (part1, part2)
 }
 
 fn main() {
     let input = io::read_to_string(io::stdin()).expect("failed to read stdin");
-    println!("Part 1: {}", part1(&input));
-    println!("Part 2: {}", part2(&input));
+
+    let (part1, part2) = solve(&input);
+
+    println!("Part 1: {}", part1);
+    println!("Part 2: {}", part2);
 }
