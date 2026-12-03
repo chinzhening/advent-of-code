@@ -40,8 +40,43 @@ fn part1(_input: &str) -> String {
     return count.to_string();
 }
 
-fn part2(_input: &str) -> String {
-    "TODO".to_string()
+fn part2(input: &str) -> String {
+    let (_, trees) = parse_map(input);
+    let iter: Vec<_> = trees.iter().collect();
+
+    let mut squares = HashSet::new();
+
+    for i in 0..iter.len() {
+        for j in (i + 1)..iter.len() {
+            let &(ai, aj) = iter[i];
+            let &(bi, bj) = iter[j];
+
+            let di = bi as isize - ai as isize;
+            let dj = bj as isize - aj as isize;
+
+            // Try both perpendicular directions.
+            for sign in [-1isize, 1isize] {
+                let c = (ai as isize - sign * dj, aj as isize + sign * di);
+
+                let d = (bi as isize - sign * dj, bj as isize + sign * di);
+
+                if c.0 < 0 || c.1 < 0 || d.0 < 0 || d.1 < 0 {
+                    continue;
+                }
+
+                let c = (c.0 as usize, c.1 as usize);
+                let d = (d.0 as usize, d.1 as usize);
+
+                if trees.contains(&c) && trees.contains(&d) {
+                    let mut square = [(ai, aj), (bi, bj), c, d];
+                    square.sort();
+                    squares.insert(square);
+                }
+            }
+        }
+    }
+
+    squares.len().to_string()
 }
 
 fn main() {
