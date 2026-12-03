@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 fn main() {
     let input = std::io::read_to_string(std::io::stdin()).expect("failed to read stdin");
 
@@ -10,23 +8,29 @@ fn main() {
 }
 
 fn solve(input: &str) -> (u64, u64) {
-    // Assume input <= 2000 lines
-    let mut ids: Vec<u64> = Vec::with_capacity(2000);
-    ids.extend(input.lines().map(|s| s.parse::<u64>().unwrap()));
+    let mut ids: Vec<usize> = Vec::with_capacity(2048);
+    ids.extend(input.lines().map(|s| s.parse::<usize>().unwrap()));
 
-    // Assume ids all < 1000
-    let mut h: HashMap<u64, u32> = HashMap::with_capacity(1000);
+    let mut h = vec![0u32; 1024];
 
     for &id in ids.iter() {
-        h.entry(id).and_modify(|e| *e += 1).or_default();
+        h[id] += 1;
     }
 
-    let mut unique_ids: Vec<u64> = h.keys().copied().collect();
+    let mut unique_ids: Vec<(usize, u32)> = h
+        .iter()
+        .enumerate()
+        .filter(|(_, count)| **count > 0)
+        .map(|(id, &count)| (id, count))
+        .collect();
 
-    unique_ids.sort_by_key(|i| std::cmp::Reverse(h[i]));
+    unique_ids.sort_by_key(|&(_, count)| std::cmp::Reverse(count));
 
-    let part1 = unique_ids.iter().take(3).product();
-    let part2 = unique_ids.iter().rev().take(3).product();
+    let part1: u64 = unique_ids[..3].iter().map(|&(id, _)| id as u64).product();
+    let part2: u64 = unique_ids[unique_ids.len() - 3..]
+        .iter()
+        .map(|&(id, _)| id as u64)
+        .product();
 
     (part1, part2)
 }
