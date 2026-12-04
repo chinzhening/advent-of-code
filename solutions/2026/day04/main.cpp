@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <array>
 #include <bit>
 #include <cstdint>
 #include <iostream>
@@ -10,6 +12,8 @@
 namespace {
 
 using Mask = std::uint8_t;
+
+const int ANCHORS = 2;
 
 constexpr auto LUT = [] {
   std::array<std::uint8_t, 256> t{};
@@ -65,9 +69,31 @@ int solve(std::string_view line) {
   std::vector<Mask> pattern(n);
 
   std::size_t k = std::max<std::size_t>(std::popcount(seen), 1);
-  while (k < n && !check(m, pattern, k))
-    ++k;
-  return k;
+
+  // Fast path: small answers skip the cost of building the sieve
+  for (const std::size_t end = std::min(n, k + 7); k < end; ++k)
+    if (check(m, pattern, k))
+      return k;
+
+  std::vector<Mask> bad(n, 0);
+  int anchors = 0;
+  for (std::size_t i = 0; i < n && anchors < ANCHORS; ++i) {
+    if (!m[i])
+      continue;
+    ++anchors;
+    const Mask other = static_cast<Mask>(~m[i]);
+    for (std::size_t d = 1; d < n - i; ++d)
+      bad[d] |= m[i + d] & other;
+  }
+
+  for (; k < n; ++k) {
+    bool rejected = false;
+    for (std::size_t d = k; d < n && !rejected; d += k)
+      rejected = bad[d] != 0;
+    if (!rejected && check(m, pattern, k))
+      return k;
+  }
+  return n;
 }
 
 int part1(const std::string &input) {
