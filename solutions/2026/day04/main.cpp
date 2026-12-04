@@ -1,3 +1,7 @@
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cstdint>
 #include <iostream>
 #include <iterator>
 #include <ranges>
@@ -5,85 +9,91 @@
 #include <string_view>
 #include <vector>
 
-const int COLORS = 6;
-constexpr int UNKNOWN = -1;
+namespace {
 
-int to_id(char c) {
-  switch (c) {
-  case 'r':
-    return 0;
-  case 'o':
-    return 1;
-  case 'y':
-    return 2;
-  case 'g':
-    return 3;
-  case 'b':
-    return 4;
-  case 'v':
-    return 5;
-  default:
-    return 6;
-  }
+using Mask = std::uint8_t;
+
+const int ANCHORS = 2;
+
+constexpr auto LUT = [] {
+  std::array<std::uint8_t, 256> t{};
+
+  t[9] = 1;
+  t[7] = 2;
+  t[12] = 4;
+  t[3] = 8;
+  t[1] = 16;
+  t[11] = 32;
+  // all else 0
+  return t;
+}();
+
+constexpr Mask to_mask(char c) noexcept {
+  return LUT[(static_cast<unsigned char>(c) >> 1) & 0x0F];
 }
 
-bool check(std::size_t k, std::string_view line) {
-  std::vector<int> pattern(k, UNKNOWN);
+bool check(const std::vector<Mask> &m, std::vector<Mask> &p, std::size_t k) {
+  const std::size_t n = m.size();
+  std::copy_n(m.data(), k, p.data());
 
-  for (std::size_t i = 0; i < line.size(); ++i) {
-    if (line[i] == '?') {
-      continue;
+  for (std::size_t start = k; start < n; start += k) {
+    const std::size_t len = std::min(k, n - start);
+    const Mask *src = m.data() + start;
+    Mask bad = 0;
+    for (std::size_t j = 0; j < len; ++j) {
+      const Mask v = p[j] | src[j];
+      p[j] = v;
+      bad |= v & static_cast<Mask>(v - 1);
     }
-
-    int id = to_id(line[i]);
-    std::size_t idx = i % k;
-
-    if (pattern[idx] == UNKNOWN) {
-      pattern[idx] = id;
-    } else if (pattern[idx] != id) {
+    if (bad)
       return false;
-    }
   }
-
   return true;
 }
 
 int solve(std::string_view line) {
-  if (line.empty()) {
-    return 0;
-  }
+  std::vector<Mask> m;
+  m.reserve(line.size());
 
-  int seen[6] = {};
-  int uniq = 0;
+  Mask seen = 0;
 
-  for (char c : line) {
-    if (c == '?') {
+  for (const char c : line) {
+    if (c == '\n')
       continue;
-    }
+    const Mask v = to_mask(c);
+    m.push_back(v);
+    seen |= v;
+  }
 
-    int id = to_id(c);
+  const std::size_t n = m.size();
+  std::vector<Mask> pattern(n);
 
-    if (id < 0) {
+  std::size_t k = std::max<std::size_t>(std::popcount(seen), 1);
+
+  // Fast path: small answers skip the cost of building the sieve
+  for (const std::size_t end = std::min(n, k + 7); k < end; ++k)
+    if (check(m, pattern, k))
+      return k;
+
+  std::vector<Mask> bad(n, 0);
+  int anchors = 0;
+  for (std::size_t i = 0; i < n && anchors < ANCHORS; ++i) {
+    if (!m[i])
       continue;
-    }
-
-    if (!seen[id]) {
-      seen[id] = 1;
-      ++uniq;
-    }
+    ++anchors;
+    const Mask other = static_cast<Mask>(~m[i]);
+    for (std::size_t d = 1; d < n - i; ++d)
+      bad[d] |= m[i + d] & other;
   }
 
-  if (uniq == 0) {
-    return 1;
+  for (; k < n; ++k) {
+    bool rejected = false;
+    for (std::size_t d = k; d < n && !rejected; d += k)
+      rejected = bad[d] != 0;
+    if (!rejected && check(m, pattern, k))
+      return k;
   }
-
-  for (std::size_t k = uniq; k <= line.size(); ++k) {
-    if (check(k, line)) {
-      return static_cast<int>(k);
-    }
-  }
-
-  return -1;
+  return n;
 }
 
 int part1(const std::string &input) {
@@ -96,13 +106,9 @@ int part1(const std::string &input) {
   return count;
 }
 
-int part2(const std::string &input) {
-  auto chars = std::string_view(input) |
-               std::views::filter([](char c) { return c != '\n'; });
-  std::string result(chars.begin(), chars.end());
+int part2(const std::string &input) { return solve(input); }
 
-  return solve(result);
-}
+} // namespace
 
 int main() {
   const std::string input{std::istreambuf_iterator<char>(std::cin),
