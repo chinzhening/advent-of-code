@@ -48,15 +48,21 @@ bool check(const std::vector<Mask> &m, std::vector<Mask> &p, std::size_t k) {
 }
 
 int solve(std::string_view line) {
-  const std::size_t n = line.size();
+  std::vector<Mask> m;
+  m.reserve(line.size());
+
   Mask seen = 0;
 
-  std::vector<Mask> m(n), pattern(n);
-
-  for (int i = 0; i < n; i++) {
-    m[i] = to_mask(line[i]);
-    seen |= m[i];
+  for (const char c : line) {
+    if (c == '\n')
+      continue;
+    const Mask v = to_mask(c);
+    m.push_back(v);
+    seen |= v;
   }
+
+  const std::size_t n = m.size();
+  std::vector<Mask> pattern(n);
 
   std::size_t k = std::max<std::size_t>(std::popcount(seen), 1);
   while (k < n && !check(m, pattern, k))
@@ -74,13 +80,7 @@ int part1(const std::string &input) {
   return count;
 }
 
-int part2(const std::string &input) {
-  auto chars = std::string_view(input) |
-               std::views::filter([](char c) { return c != '\n'; });
-  std::string result(chars.begin(), chars.end());
-
-  return solve(result);
-}
+int part2(const std::string &input) { return solve(input); }
 
 } // namespace
 
