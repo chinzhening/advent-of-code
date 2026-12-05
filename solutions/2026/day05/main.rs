@@ -1,3 +1,7 @@
+#![feature(test)]
+
+extern crate test;
+
 use std::io;
 
 const MAX_REACHABLE: usize = 10_000;
@@ -160,4 +164,26 @@ fn main() {
 
     println!("Part 1: {}", part1(&input));
     println!("Part 2: {}", part2(&input));
+}
+
+#[cfg(test)]
+mod benches {
+    use test::Bencher;
+
+    const INPUT: &str = include_str!("input.txt");
+
+    #[bench]
+    fn parse(b: &mut Bencher) {
+        b.iter(|| super::parse(INPUT));
+    }
+
+    #[bench]
+    fn part1(b: &mut Bencher) {
+        b.iter(|| super::part1(INPUT));
+    }
+
+    #[bench]
+    fn part2(b: &mut Bencher) {
+        b.iter(|| super::part2(INPUT));
+    }
 }
