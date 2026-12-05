@@ -6,15 +6,16 @@ extern crate test;
 use std::io;
 
 const LIMIT: u32 = 10000;
+const N: usize = LIMIT as usize;
 
-type SET = [bool; LIMIT as usize];
-type Flat = [u16; LIMIT as usize];
+type SET = [bool; N];
+type Flat = [u16; N];
 
 // look up table
 
 const fn build_flat(t: &mut Flat, a: usize, b: usize) {
     let mut n = 0;
-    while n < LIMIT as usize {
+    while n < N {
         let d = n % 10;
         let d = if d == a { b } else { d };
         // reuse the already translated leading digits
@@ -25,7 +26,7 @@ const fn build_flat(t: &mut Flat, a: usize, b: usize) {
 }
 
 static FLAT: [[Flat; 10]; 10] = {
-    let mut lut = [[[0; LIMIT as usize]; 10]; 10];
+    let mut lut = [[[0; N]; 10]; 10];
     let mut a = 0;
     while a < 10 {
         let mut b = 0;
@@ -48,18 +49,6 @@ enum Op {
     Replace(&'static Flat),
     ToOctal,
     Backspace,
-}
-
-#[inline]
-fn execute(op: &Op, value: u32) -> u32 {
-    match op {
-        Op::Append(n) => value * 10 + *n,
-        Op::Multiply(n) => value * *n,
-        Op::Divide(n) => value / *n,
-        Op::Replace(t) => t[value as usize] as u32,
-        Op::Backspace => value / 10,
-        Op::ToOctal => to_octal(value),
-    }
 }
 
 fn to_octal(mut dec: u32) -> u32 {
@@ -105,42 +94,61 @@ fn parse(_input: &str) -> Vec<Op> {
         .collect()
 }
 
-#[inline]
-fn solve(_input: &str, max_iter: Option<u32>) -> u64 {
-    let ops = parse(_input);
-    let mut total = 0;
-    let mut reachable: SET = [false; LIMIT as usize];
+struct Search {
+    seen: SET,
+    queue: [u32; N + 1], // spare slot for the unconditional write
+    end: usize,
+    total: u32,
+}
 
-    let mut queue = Vec::with_capacity(LIMIT as usize);
-    let mut next = Vec::with_capacity(LIMIT as usize);
+impl Search {
+    #[inline(always)]
+    fn expand(&mut self, start: usize, stop: usize, f: impl Fn(u32) -> u32) {
+        let mut end = self.end;
+        let mut total = self.total;
+        for i in start..stop {
+            let v = f(self.queue[i]);
+            if v < LIMIT {
+                let new = !self.seen[v as usize];
+                self.seen[v as usize] = true;
+                self.queue[end] = v;
+                end += new as usize;
+                total += v * new as u32;
+            }
+        }
+        self.end = end;
+        self.total = total;
+    }
+}
 
-    queue.push(0);
-    reachable[0] = true;
+fn solve(input: &str, max_iter: Option<u32>) -> u64 {
+    let ops = parse(input);
+    let mut s = Search {
+        seen: [false; N],
+        queue: [0; N + 1],
+        end: 1,
+        total: 0,
+    };
+    s.seen[0] = true;
+    let (mut start, mut steps) = (0, 0);
 
-    let mut steps = 1;
-    let m = if let Some(k) = max_iter { k } else { 0 };
-
-    loop {
+    while start < s.end && s.end < N && max_iter != Some(steps) {
+        let stop = s.end;
         for op in &ops {
-            next.extend(queue.iter().map(|&n| execute(op, n)).filter(|&n: &u32| {
-                if n < LIMIT && !reachable[n as usize] {
-                    reachable[n as usize] = true;
-                    total += n;
-                    true
-                } else {
-                    false
-                }
-            }));
+            match *op {
+                Op::Append(k) => s.expand(start, stop, |v| v * 10 + k),
+                Op::Multiply(k) => s.expand(start, stop, |v| v * k),
+                Op::Divide(2) => s.expand(start, stop, |v| v >> 1),
+                Op::Divide(k) => s.expand(start, stop, |v| v / k),
+                Op::Replace(t) => s.expand(start, stop, |v| t[v as usize] as u32),
+                Op::ToOctal => s.expand(start, stop, to_octal),
+                Op::Backspace => s.expand(start, stop, |v| v / 10),
+            }
         }
-
-        if next.is_empty() || steps == m {
-            return total as u64;
-        }
-
-        queue.clear();
-        (next, queue) = (queue, next);
+        start = stop;
         steps += 1;
     }
+    s.total as u64
 }
 
 fn part1(_input: &str) -> u64 {
