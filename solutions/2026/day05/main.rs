@@ -4,35 +4,24 @@ extern crate test;
 
 use std::io;
 
-const MAX_REACHABLE: usize = 10_000;
+const LIMIT: u32 = 10000;
 
-type BitSet = [bool; MAX_REACHABLE];
-
-#[inline]
-fn contains(bits: &BitSet, index: usize) -> bool {
-    bits[index]
-}
-
-#[inline]
-fn insert(bits: &mut BitSet, index: usize) -> bool {
-    let old = bits[index];
-    bits[index] = true;
-    return !old;
-}
+type SET = [bool; LIMIT as usize];
 
 // operations
 
 #[derive(Debug)]
 enum Op {
-    Append(u64),
-    Multiply(u64),
-    Divide(u64),
-    Replace(u64, u64),
+    Append(u32),
+    Multiply(u32),
+    Divide(u32),
+    Replace(u32, u32),
     ToOctal,
     Backspace,
 }
 
-fn execute(op: &Op, value: u64) -> u64 {
+#[inline]
+fn execute(op: &Op, value: u32) -> u32 {
     match op {
         Op::Append(n) => value * 10 + *n,
         Op::Multiply(n) => value * *n,
@@ -43,7 +32,7 @@ fn execute(op: &Op, value: u64) -> u64 {
     }
 }
 
-fn replace(mut n: u64, from: u64, to: u64) -> u64 {
+fn replace(mut n: u32, from: u32, to: u32) -> u32 {
     if n == 0 && from == 0 {
         return to;
     }
@@ -62,7 +51,7 @@ fn replace(mut n: u64, from: u64, to: u64) -> u64 {
     result
 }
 
-fn to_octal(mut dec: u64) -> u64 {
+fn to_octal(mut dec: u32) -> u32 {
     let mut result = 0;
     let mut place = 1;
 
@@ -77,8 +66,8 @@ fn to_octal(mut dec: u64) -> u64 {
 
 // parser
 
-fn parse_digit(c: char) -> u64 {
-    c.to_digit(10).expect("Expected digit") as u64
+fn parse_digit(c: char) -> u32 {
+    c.to_digit(10).expect("Expected digit")
 }
 
 fn parse(_input: &str) -> Vec<Op> {
@@ -105,58 +94,50 @@ fn parse(_input: &str) -> Vec<Op> {
         .collect()
 }
 
-fn dfs(val: u64, ops: &[Op], reachable: &mut BitSet, depth: i8) {
-    insert(reachable, val as usize);
-
-    if depth == 0 {
-        return;
-    }
-
-    for op in ops {
-        let new = execute(op, val);
-        dfs(new, ops, reachable, depth - 1);
-    }
-}
-
-fn part1(_input: &str) -> usize {
+#[inline]
+fn solve(_input: &str, max_iter: Option<u32>) -> u64 {
     let ops = parse(_input);
-    let mut reachable: BitSet = [false; MAX_REACHABLE];
+    let mut total = 0;
+    let mut reachable: SET = [false; LIMIT as usize];
 
-    dfs(0, &ops, &mut reachable, 3);
+    let mut queue = Vec::with_capacity(LIMIT as usize);
+    let mut next = Vec::with_capacity(LIMIT as usize);
 
-    (0..MAX_REACHABLE)
-        .filter(|&n| contains(&reachable, n))
-        .sum::<usize>()
+    queue.push(0);
+    reachable[0] = true;
+
+    let mut steps = 1;
+    let m = if let Some(k) = max_iter { k } else { 0 };
+
+    loop {
+        for op in &ops {
+            next.extend(queue.iter().map(|&n| execute(op, n)).filter(|&n: &u32| {
+                if n < LIMIT && !reachable[n as usize] {
+                    reachable[n as usize] = true;
+                    total += n;
+                    true
+                } else {
+                    false
+                }
+            }));
+        }
+
+        if next.is_empty() || steps == m {
+            return total as u64;
+        }
+
+        queue.clear();
+        (next, queue) = (queue, next);
+        steps += 1;
+    }
 }
 
-fn dfs2(val: u64, ops: &[Op], reachable: &mut BitSet, exhausted: &mut BitSet) -> bool {
-    if val > 9999 || contains(exhausted, val as usize) || !insert(reachable, val as usize) {
-        return false;
-    }
-
-    let mut is_exhausted = true;
-    for op in ops {
-        let new = execute(op, val);
-        is_exhausted &= dfs2(new, ops, reachable, exhausted);
-    }
-
-    if is_exhausted {
-        insert(exhausted, val as usize);
-    }
-
-    return is_exhausted;
+fn part1(_input: &str) -> u64 {
+    solve(_input, Some(3))
 }
 
-fn part2(_input: &str) -> usize {
-    let ops = parse(_input);
-    let mut reachable: BitSet = [false; MAX_REACHABLE];
-    let mut exhausted: BitSet = [false; MAX_REACHABLE];
-
-    dfs2(0, &ops, &mut reachable, &mut exhausted);
-
-    (0..MAX_REACHABLE)
-        .filter(|&n| contains(&reachable, n))
-        .sum::<usize>()
+fn part2(_input: &str) -> u64 {
+    solve(_input, None)
 }
 
 fn main() {
