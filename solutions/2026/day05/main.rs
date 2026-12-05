@@ -39,6 +39,16 @@ static FLAT: [[Flat; 10]; 10] = {
     lut
 };
 
+static OCTAL_LUT: [u16; N] = {
+    let mut lut = [0u16; N];
+    let mut n = 1;
+    while n < N {
+        lut[n] = lut[n / 8] * 10 + (n % 8) as u16;
+        n += 1;
+    }
+    lut
+};
+
 // operations
 
 #[derive(Debug)]
@@ -53,7 +63,7 @@ enum Op {
 
 #[inline]
 fn to_octal(n: u32) -> u32 {
-    n + (n / 8) * 2 + (n / 64) * 20 + (n / 512) * 200 + (n / 4096) * 2000
+    OCTAL_LUT[n as usize] as u32
 }
 
 // parser
