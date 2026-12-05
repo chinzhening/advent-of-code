@@ -1,5 +1,22 @@
-use std::collections::HashSet;
 use std::io;
+
+const MAX_REACHABLE: usize = 10_000;
+
+type BitSet = [bool; MAX_REACHABLE];
+
+#[inline]
+fn contains(bits: &BitSet, index: usize) -> bool {
+    bits[index]
+}
+
+#[inline]
+fn insert(bits: &mut BitSet, index: usize) -> bool {
+    let old = bits[index];
+    bits[index] = true;
+    return !old;
+}
+
+// operations
 
 #[derive(Debug)]
 enum Op {
@@ -9,6 +26,17 @@ enum Op {
     Replace(u64, u64),
     ToOctal,
     Backspace,
+}
+
+fn execute(op: &Op, value: u64) -> u64 {
+    match op {
+        Op::Append(n) => value * 10 + *n,
+        Op::Multiply(n) => value * *n,
+        Op::Divide(n) => value / *n,
+        Op::Replace(from, to) => replace(value, *from, *to),
+        Op::Backspace => value / 10,
+        Op::ToOctal => to_octal(value),
+    }
 }
 
 fn replace(mut n: u64, from: u64, to: u64) -> u64 {
@@ -43,16 +71,7 @@ fn to_octal(mut dec: u64) -> u64 {
     result
 }
 
-fn execute(op: &Op, value: u64) -> u64 {
-    match op {
-        Op::Append(n) => value * 10 + *n,
-        Op::Multiply(n) => value * *n,
-        Op::Divide(n) => value / *n,
-        Op::Replace(from, to) => replace(value, *from, *to),
-        Op::Backspace => value / 10,
-        Op::ToOctal => to_octal(value),
-    }
-}
+// parser
 
 fn parse_digit(c: char) -> u64 {
     c.to_digit(10).expect("Expected digit") as u64
@@ -82,37 +101,32 @@ fn parse(_input: &str) -> Vec<Op> {
         .collect()
 }
 
-fn dfs(
-    val: u64,
-    ops: &[Op],
-    reachable: &mut HashSet<u64>,
-    visited: &mut HashSet<(u64, i8)>,
-    depth: i8,
-) {
-    reachable.insert(val);
+fn dfs(val: u64, ops: &[Op], reachable: &mut BitSet, depth: i8) {
+    insert(reachable, val as usize);
 
-    if depth == 0 || !visited.insert((val, depth)) {
+    if depth == 0 {
         return;
     }
 
     for op in ops {
         let new = execute(op, val);
-        dfs(new, ops, reachable, visited, depth - 1);
+        dfs(new, ops, reachable, depth - 1);
     }
 }
 
-fn part1(_input: &str) -> u64 {
+fn part1(_input: &str) -> usize {
     let ops = parse(_input);
-    let mut reachable: HashSet<u64> = HashSet::with_capacity(1000);
-    let mut visited: HashSet<(u64, i8)> = HashSet::with_capacity(1000);
+    let mut reachable: BitSet = [false; MAX_REACHABLE];
 
-    dfs(0, &ops, &mut reachable, &mut visited, 3);
+    dfs(0, &ops, &mut reachable, 3);
 
-    reachable.iter().map(|&n| n as u64).sum::<u64>()
+    (0..MAX_REACHABLE)
+        .filter(|&n| contains(&reachable, n))
+        .sum::<usize>()
 }
 
-fn dfs2(val: u64, ops: &[Op], reachable: &mut HashSet<u64>, exhausted: &mut HashSet<u64>) -> bool {
-    if exhausted.contains(&val) || val > 9999 || !reachable.insert(val) {
+fn dfs2(val: u64, ops: &[Op], reachable: &mut BitSet, exhausted: &mut BitSet) -> bool {
+    if val > 9999 || contains(exhausted, val as usize) || !insert(reachable, val as usize) {
         return false;
     }
 
@@ -123,24 +137,27 @@ fn dfs2(val: u64, ops: &[Op], reachable: &mut HashSet<u64>, exhausted: &mut Hash
     }
 
     if is_exhausted {
-        exhausted.insert(val);
+        insert(exhausted, val as usize);
     }
 
     return is_exhausted;
 }
 
-fn part2(_input: &str) -> u64 {
+fn part2(_input: &str) -> usize {
     let ops = parse(_input);
-    let mut reachable: HashSet<u64> = HashSet::with_capacity(10000);
-    let mut exhausted: HashSet<u64> = HashSet::with_capacity(10000);
+    let mut reachable: BitSet = [false; MAX_REACHABLE];
+    let mut exhausted: BitSet = [false; MAX_REACHABLE];
 
     dfs2(0, &ops, &mut reachable, &mut exhausted);
 
-    reachable.iter().map(|&n| n as u64).sum::<u64>()
+    (0..MAX_REACHABLE)
+        .filter(|&n| contains(&reachable, n))
+        .sum::<usize>()
 }
 
 fn main() {
     let input = io::read_to_string(io::stdin()).expect("failed to read stdin");
+
     println!("Part 1: {}", part1(&input));
     println!("Part 2: {}", part2(&input));
 }
