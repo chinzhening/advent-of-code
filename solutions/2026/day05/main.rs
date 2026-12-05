@@ -51,17 +51,9 @@ enum Op {
     Backspace,
 }
 
-fn to_octal(mut dec: u32) -> u32 {
-    let mut result = 0;
-    let mut place = 1;
-
-    while dec > 0 {
-        result += (dec % 8) * place;
-        dec /= 8;
-        place *= 10;
-    }
-
-    result
+#[inline]
+fn to_octal(n: u32) -> u32 {
+    n + (n / 8) * 2 + (n / 64) * 20 + (n / 512) * 200 + (n / 4096) * 2000
 }
 
 // parser
