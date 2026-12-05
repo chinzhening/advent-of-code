@@ -1,3 +1,4 @@
+#![allow(long_running_const_eval)]
 #![feature(test)]
 
 extern crate test;
@@ -7,6 +8,35 @@ use std::io;
 const LIMIT: u32 = 10000;
 
 type SET = [bool; LIMIT as usize];
+type Flat = [u16; LIMIT as usize];
+
+// look up table
+
+const fn build_flat(t: &mut Flat, a: usize, b: usize) {
+    let mut n = 0;
+    while n < LIMIT as usize {
+        let d = n % 10;
+        let d = if d == a { b } else { d };
+        // reuse the already translated leading digits
+        let head = if n < 10 { 0 } else { t[n / 10] as usize };
+        t[n] = (head * 10 + d) as u16;
+        n += 1;
+    }
+}
+
+static FLAT: [[Flat; 10]; 10] = {
+    let mut lut = [[[0; LIMIT as usize]; 10]; 10];
+    let mut a = 0;
+    while a < 10 {
+        let mut b = 0;
+        while b < 10 {
+            build_flat(&mut lut[a][b], a, b);
+            b += 1;
+        }
+        a += 1;
+    }
+    lut
+};
 
 // operations
 
@@ -15,7 +45,7 @@ enum Op {
     Append(u32),
     Multiply(u32),
     Divide(u32),
-    Replace(u32, u32),
+    Replace(&'static Flat),
     ToOctal,
     Backspace,
 }
@@ -26,29 +56,10 @@ fn execute(op: &Op, value: u32) -> u32 {
         Op::Append(n) => value * 10 + *n,
         Op::Multiply(n) => value * *n,
         Op::Divide(n) => value / *n,
-        Op::Replace(from, to) => replace(value, *from, *to),
+        Op::Replace(t) => t[value as usize] as u32,
         Op::Backspace => value / 10,
         Op::ToOctal => to_octal(value),
     }
-}
-
-fn replace(mut n: u32, from: u32, to: u32) -> u32 {
-    if n == 0 && from == 0 {
-        return to;
-    }
-    let mut result = 0;
-    let mut place = 1;
-
-    while n > 0 {
-        let digit = n % 10;
-
-        result += (if digit == from { to } else { digit }) * place;
-
-        n /= 10;
-        place *= 10;
-    }
-
-    result
 }
 
 fn to_octal(mut dec: u32) -> u32 {
@@ -85,7 +96,7 @@ fn parse(_input: &str) -> Vec<Op> {
                     (Some('/'), Some(c)) => Op::Divide(parse_digit(c)),
                     (Some(c), None) => Op::Append(parse_digit(c)),
                     (Some(from), Some('-')) if let Some(to) = chars.nth(1) => {
-                        Op::Replace(parse_digit(from), parse_digit(to))
+                        Op::Replace(&FLAT[parse_digit(from) as usize][parse_digit(to) as usize])
                     }
                     _ => panic!("Unknown Operation"),
                 },
