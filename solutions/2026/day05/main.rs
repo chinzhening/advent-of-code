@@ -82,16 +82,6 @@ fn parse(_input: &str) -> Vec<Op> {
         .collect()
 }
 
-fn part1(_input: &str) -> u64 {
-    let ops = parse(_input);
-    let mut reachable: HashSet<u64> = HashSet::with_capacity(1000);
-    let mut visited: HashSet<(u64, i8)> = HashSet::with_capacity(1000);
-
-    dfs(0, &ops, &mut reachable, &mut visited, 3);
-
-    reachable.iter().map(|&n| n as u64).sum::<u64>()
-}
-
 fn dfs(
     val: u64,
     ops: &[Op],
@@ -111,8 +101,42 @@ fn dfs(
     }
 }
 
-fn part2(_input: &str) -> String {
-    "TODO".to_string()
+fn part1(_input: &str) -> u64 {
+    let ops = parse(_input);
+    let mut reachable: HashSet<u64> = HashSet::with_capacity(1000);
+    let mut visited: HashSet<(u64, i8)> = HashSet::with_capacity(1000);
+
+    dfs(0, &ops, &mut reachable, &mut visited, 3);
+
+    reachable.iter().map(|&n| n as u64).sum::<u64>()
+}
+
+fn dfs2(val: u64, ops: &[Op], reachable: &mut HashSet<u64>, exhausted: &mut HashSet<u64>) -> bool {
+    if exhausted.contains(&val) || val > 9999 || !reachable.insert(val) {
+        return false;
+    }
+
+    let mut is_exhausted = true;
+    for op in ops {
+        let new = execute(op, val);
+        is_exhausted &= dfs2(new, ops, reachable, exhausted);
+    }
+
+    if is_exhausted {
+        exhausted.insert(val);
+    }
+
+    return is_exhausted;
+}
+
+fn part2(_input: &str) -> u64 {
+    let ops = parse(_input);
+    let mut reachable: HashSet<u64> = HashSet::with_capacity(10000);
+    let mut exhausted: HashSet<u64> = HashSet::with_capacity(10000);
+
+    dfs2(0, &ops, &mut reachable, &mut exhausted);
+
+    reachable.iter().map(|&n| n as u64).sum::<u64>()
 }
 
 fn main() {
