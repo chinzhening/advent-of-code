@@ -1,61 +1,75 @@
-use std::collections::HashSet;
+#![allow(long_running_const_eval)]
+#![feature(test)]
+
+extern crate test;
+
 use std::io;
+
+const LIMIT: u32 = 10000;
+const N: usize = LIMIT as usize;
+
+type SET = [bool; N];
+type Flat = [u16; N];
+
+// look up table
+
+const fn build_flat(t: &mut Flat, a: usize, b: usize) {
+    let mut n = 0;
+    while n < N {
+        let d = n % 10;
+        let d = if d == a { b } else { d };
+        // reuse the already translated leading digits
+        let head = if n < 10 { 0 } else { t[n / 10] as usize };
+        t[n] = (head * 10 + d) as u16;
+        n += 1;
+    }
+}
+
+static FLAT: [[Flat; 10]; 10] = {
+    let mut lut = [[[0; N]; 10]; 10];
+    let mut a = 0;
+    while a < 10 {
+        let mut b = 0;
+        while b < 10 {
+            build_flat(&mut lut[a][b], a, b);
+            b += 1;
+        }
+        a += 1;
+    }
+    lut
+};
+
+static OCTAL_LUT: [u16; N] = {
+    let mut lut = [0u16; N];
+    let mut n = 1;
+    while n < N {
+        lut[n] = lut[n / 8] * 10 + (n % 8) as u16;
+        n += 1;
+    }
+    lut
+};
+
+// operations
 
 #[derive(Debug)]
 enum Op {
-    Append(u64),
-    Multiply(u64),
-    Divide(u64),
-    Replace(u64, u64),
+    Append(u32),
+    Multiply(u32),
+    Divide(u32),
+    Replace(&'static Flat),
     ToOctal,
     Backspace,
 }
 
-fn replace(mut n: u64, from: u64, to: u64) -> u64 {
-    if n == 0 && from == 0 {
-        return to;
-    }
-    let mut result = 0;
-    let mut place = 1;
-
-    while n > 0 {
-        let digit = n % 10;
-
-        result += (if digit == from { to } else { digit }) * place;
-
-        n /= 10;
-        place *= 10;
-    }
-
-    result
+#[inline]
+fn to_octal(n: u32) -> u32 {
+    OCTAL_LUT[n as usize] as u32
 }
 
-fn to_octal(mut dec: u64) -> u64 {
-    let mut result = 0;
-    let mut place = 1;
+// parser
 
-    while dec > 0 {
-        result += (dec % 8) * place;
-        dec /= 8;
-        place *= 10;
-    }
-
-    result
-}
-
-fn execute(op: &Op, value: u64) -> u64 {
-    match op {
-        Op::Append(n) => value * 10 + *n,
-        Op::Multiply(n) => value * *n,
-        Op::Divide(n) => value / *n,
-        Op::Replace(from, to) => replace(value, *from, *to),
-        Op::Backspace => value / 10,
-        Op::ToOctal => to_octal(value),
-    }
-}
-
-fn parse_digit(c: char) -> u64 {
-    c.to_digit(10).expect("Expected digit") as u64
+fn parse_digit(c: char) -> u32 {
+    c.to_digit(10).expect("Expected digit")
 }
 
 fn parse(_input: &str) -> Vec<Op> {
@@ -73,7 +87,7 @@ fn parse(_input: &str) -> Vec<Op> {
                     (Some('/'), Some(c)) => Op::Divide(parse_digit(c)),
                     (Some(c), None) => Op::Append(parse_digit(c)),
                     (Some(from), Some('-')) if let Some(to) = chars.nth(1) => {
-                        Op::Replace(parse_digit(from), parse_digit(to))
+                        Op::Replace(&FLAT[parse_digit(from) as usize][parse_digit(to) as usize])
                     }
                     _ => panic!("Unknown Operation"),
                 },
@@ -82,65 +96,96 @@ fn parse(_input: &str) -> Vec<Op> {
         .collect()
 }
 
-fn dfs(
-    val: u64,
-    ops: &[Op],
-    reachable: &mut HashSet<u64>,
-    visited: &mut HashSet<(u64, i8)>,
-    depth: i8,
-) {
-    reachable.insert(val);
+struct Search {
+    seen: SET,
+    queue: [u32; N + 1], // spare slot for the unconditional write
+    end: usize,
+    total: u32,
+}
 
-    if depth == 0 || !visited.insert((val, depth)) {
-        return;
+impl Search {
+    #[inline(always)]
+    fn expand(&mut self, start: usize, stop: usize, f: impl Fn(u32) -> u32) {
+        let mut end = self.end;
+        let mut total = self.total;
+        for i in start..stop {
+            let v = f(self.queue[i]);
+            if v < LIMIT {
+                let new = !self.seen[v as usize];
+                self.seen[v as usize] = true;
+                self.queue[end] = v;
+                end += new as usize;
+                total += v * new as u32;
+            }
+        }
+        self.end = end;
+        self.total = total;
     }
+}
 
-    for op in ops {
-        let new = execute(op, val);
-        dfs(new, ops, reachable, visited, depth - 1);
+fn solve(input: &str, max_iter: Option<u32>) -> u64 {
+    let ops = parse(input);
+    let mut s = Search {
+        seen: [false; N],
+        queue: [0; N + 1],
+        end: 1,
+        total: 0,
+    };
+    s.seen[0] = true;
+    let (mut start, mut steps) = (0, 0);
+
+    while start < s.end && s.end < N && max_iter != Some(steps) {
+        let stop = s.end;
+        for op in &ops {
+            match *op {
+                Op::Append(k) => s.expand(start, stop, |v| v * 10 + k),
+                Op::Multiply(k) => s.expand(start, stop, |v| v * k),
+                Op::Divide(2) => s.expand(start, stop, |v| v >> 1),
+                Op::Divide(k) => s.expand(start, stop, |v| v / k),
+                Op::Replace(t) => s.expand(start, stop, |v| t[v as usize] as u32),
+                Op::ToOctal => s.expand(start, stop, to_octal),
+                Op::Backspace => s.expand(start, stop, |v| v / 10),
+            }
+        }
+        start = stop;
+        steps += 1;
     }
+    s.total as u64
 }
 
 fn part1(_input: &str) -> u64 {
-    let ops = parse(_input);
-    let mut reachable: HashSet<u64> = HashSet::with_capacity(1000);
-    let mut visited: HashSet<(u64, i8)> = HashSet::with_capacity(1000);
-
-    dfs(0, &ops, &mut reachable, &mut visited, 3);
-
-    reachable.iter().map(|&n| n as u64).sum::<u64>()
-}
-
-fn dfs2(val: u64, ops: &[Op], reachable: &mut HashSet<u64>, exhausted: &mut HashSet<u64>) -> bool {
-    if exhausted.contains(&val) || val > 9999 || !reachable.insert(val) {
-        return false;
-    }
-
-    let mut is_exhausted = true;
-    for op in ops {
-        let new = execute(op, val);
-        is_exhausted &= dfs2(new, ops, reachable, exhausted);
-    }
-
-    if is_exhausted {
-        exhausted.insert(val);
-    }
-
-    return is_exhausted;
+    solve(_input, Some(3))
 }
 
 fn part2(_input: &str) -> u64 {
-    let ops = parse(_input);
-    let mut reachable: HashSet<u64> = HashSet::with_capacity(10000);
-    let mut exhausted: HashSet<u64> = HashSet::with_capacity(10000);
-
-    dfs2(0, &ops, &mut reachable, &mut exhausted);
-
-    reachable.iter().map(|&n| n as u64).sum::<u64>()
+    solve(_input, None)
 }
 
 fn main() {
     let input = io::read_to_string(io::stdin()).expect("failed to read stdin");
+
     println!("Part 1: {}", part1(&input));
     println!("Part 2: {}", part2(&input));
+}
+
+#[cfg(test)]
+mod benches {
+    use test::Bencher;
+
+    const INPUT: &str = include_str!("input.txt");
+
+    #[bench]
+    fn parse(b: &mut Bencher) {
+        b.iter(|| super::parse(INPUT));
+    }
+
+    #[bench]
+    fn part1(b: &mut Bencher) {
+        b.iter(|| super::part1(INPUT));
+    }
+
+    #[bench]
+    fn part2(b: &mut Bencher) {
+        b.iter(|| super::part2(INPUT));
+    }
 }
