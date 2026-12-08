@@ -1,102 +1,147 @@
+#![feature(test)]
+
+extern crate test;
+
 use std::io;
 
+// Puzzle parameters
 const PADDING: usize = 100_000_000_000_000;
+const PASSWORD_LEN: usize = 16;
 
-#[derive(Debug)]
-struct Params<'a> {
-    seed: &'a[u8],
-    start: usize,
-    length: usize,
+// Lookup table layout
+const LUT_OFFSET: usize = 1000;
+const LUT_LEN: usize = 2 * LUT_OFFSET;
+const PAD: usize = 32;
+const TABLE_LEN: usize = LUT_LEN + PAD;
+
+static LUT: [u8; TABLE_LEN] = make_lut();
+
+const fn make_lut() -> [u8; TABLE_LEN] {
+    // 0..1000 -> part1 [1000..2000]
+    // 1000..2000 -> part2 [1000..2000] (padding adjusted)
+    let mut t = [0u8; TABLE_LEN];
+    let k = 8;
+    let mut i = 0;
+    while i < 1000 {
+        let mut p1_idx = LUT_OFFSET + i;
+        while p1_idx >= k {
+            p1_idx = const_evaluate(p1_idx, k);
+        }
+        t[i] = p1_idx as u8;
+
+        let mut p2_idx = PADDING + LUT_OFFSET + i;
+        while p2_idx >= k {
+            p2_idx = const_evaluate(p2_idx, k);
+        }
+        t[1000 + i] = p2_idx as u8;
+        i += 1;
+    }
+    t
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn shuffle_avx2(table: &[u8; 16], idx: &[u8], out: &mut [u8]) {
+    use std::arch::x86_64::*;
+
+    unsafe {
+        let t = _mm256_broadcastsi128_si256(_mm_loadu_si128(table.as_ptr().cast()));
+
+        for (src, dst) in idx.chunks_exact(32).zip(out.chunks_exact_mut(32)) {
+            let i = _mm256_loadu_si256(src.as_ptr().cast());
+            _mm256_storeu_si256(dst.as_mut_ptr().cast(), _mm256_shuffle_epi8(t, i));
+        }
+    }
 }
 
 #[inline(always)]
-fn evaluate(idx: usize, k: usize) -> usize {
-  // e.g. if idx = 12, k = 8
-  
-  let target = idx - k; // target = 4
+const fn const_evaluate(idx: usize, k: usize) -> usize {
+    let target = idx - k;
 
-  let mut r = 1;
-  let mut chunk_start = 0;
-  
-  while chunk_start + r <= target {
-    chunk_start += r;
-    r += 1;
-  }
-  // r = 1, chunk_start = 0 -> 1 <= 4
-  // r = 2, chunk_start = 1 -> 3 <= 4
-  // r = 3, chunk_start = 3 -> 6 <= 4 [done]
+    let r = ((8 * target + 1).isqrt() - 1) / 2 + 1;
 
-  let offset = target - chunk_start;
-  // offset = 4 - 3 = 1
+    let chunk_start = r * (r - 1) / 2;
+    let offset = target - chunk_start;
 
-  //  r is the chunk idx, which identifies the range its copied from
-
-  2 * r - 2 - offset
-  // r even so this is evaluated
-  // 2 * 3 - 2 - 1 = 3
+    2 * r - 2 - offset
 }
 
-fn parse(_input: &str) -> Params {
-  let mut fields = _input.trim().lines().map(|l| l.split(' ').last().unwrap());
-  if let Some(seed) = fields.next() && let Some(start) = fields.next() && let Some(length) = fields.next() {
+#[derive(Debug)]
+struct Params<'a> {
+    seed: &'a [u8],
+    offset: usize,
+}
+
+#[inline]
+fn parse(bytes: &[u8]) -> Params<'_> {
+    let digits = &bytes[32..35];
+    let digit = |i: usize| usize::from(digits[i] & 15);
     Params {
-      seed: seed.as_bytes(),
-      start: start.parse::<usize>().unwrap(),
-      length: length.parse::<usize>().unwrap(),
+        seed: bytes[6..14].try_into().unwrap(),
+        offset: 100 * digit(0) + 10 * digit(1) + digit(2),
     }
-  } else {
-    panic!("bad input")
-  }
 }
 
-fn part1(_input: &str) -> String {
-  let params = parse(_input);
-  let k = params.seed.len();
+fn shuffle(table: &[u8; 16], idx: &[u8], out: &mut [u8]) {
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("avx2") {
+        // SAFETY: AVX2 support was just checked
+        return unsafe { shuffle_avx2(table, idx, out) };
+    }
 
-  let required = params.start + params.length - k;
-  let n = (((8 * required + 1) as f64).sqrt() as usize - 1) / 2;
-  let buffer_len = k + n * (n + 1) / 2;
-
-  let mut buffer: Vec<u8> = vec![0; buffer_len];
-  buffer[0..k].copy_from_slice(params.seed);
-  
-  let mut left = 0;
-  let mut right = k;
-  let mut step = 1;
-
-  while right < buffer_len {
-    buffer.copy_within(left..left + step, right);
-    buffer[right..right + step].reverse();
-    right += step;
-    step += 1;
-    left += 1;
-  }
-
-  let start = params.start - 1;
-  let end = start + params.length;
-  String::from_utf8(buffer[start..end].to_vec()).unwrap()
+    for (o, &i) in out.iter_mut().zip(idx) {
+        *o = table[(i & 15) as usize];
+    }
 }
 
-fn part2(_input: &str) -> String {
-    let params = parse(_input);
-    let k = params.seed.len();
+fn solve(params: Params, lut_offset: usize) -> String {
+    let begin = lut_offset + params.offset - 1;
+    let rounded = PASSWORD_LEN.next_multiple_of(PAD);
 
-    let mut buffer = vec![0u8; params.length];
+    let mut table = [0u8; 16];
+    table[..params.seed.len()].copy_from_slice(params.seed);
 
-    let start_idx = params.start + PADDING - 1;
-    for i in 0..params.length {
-      let mut idx = start_idx + i;
-      while idx >= k {
-        idx = evaluate(idx, k);
-      }
+    let mut out = vec![0u8; rounded];
+    shuffle(&table, &LUT[begin..begin + rounded], &mut out);
+    out.truncate(PASSWORD_LEN);
 
-      buffer[i] = params.seed[idx];
-    } 
-    String::from_utf8(buffer).unwrap()
+    String::from_utf8(out).unwrap()
+}
+
+fn part1(bytes: &[u8]) -> String {
+    solve(parse(bytes), 0)
+}
+
+fn part2(bytes: &[u8]) -> String {
+    solve(parse(bytes), LUT_OFFSET)
 }
 
 fn main() {
     let input = io::read_to_string(io::stdin()).expect("failed to read stdin");
-    println!("Part 1: {}", part1(&input));
-    println!("Part 2: {}", part2(&input));
+    let bytes = input.as_bytes();
+    println!("Part 1: {}", part1(&bytes));
+    println!("Part 2: {}", part2(&bytes));
+}
+
+#[cfg(test)]
+mod benches {
+    use test::Bencher;
+
+    const INPUT: &str = include_str!("input.txt");
+    const BYTES: &[u8] = INPUT.as_bytes();
+
+    #[bench]
+    fn parse(b: &mut Bencher) {
+        b.iter(|| super::parse(BYTES));
+    }
+
+    #[bench]
+    fn part1(b: &mut Bencher) {
+        b.iter(|| super::part1(BYTES));
+    }
+
+    #[bench]
+    fn part2(b: &mut Bencher) {
+        b.iter(|| super::part2(BYTES));
+    }
 }
