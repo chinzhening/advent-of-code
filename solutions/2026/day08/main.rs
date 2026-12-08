@@ -13,31 +13,18 @@ struct Params<'a> {
     length: usize,
 }
 
-#[inline(always)]
+#[inline]
 fn evaluate(idx: usize, k: usize) -> usize {
-  // e.g. if idx = 12, k = 8
-  
-  let target = idx - k; // target = 4
+    let target = idx - k;
 
-  let mut r = 1;
-  let mut chunk_start = 0;
-  
-  while chunk_start + r <= target {
-    chunk_start += r;
-    r += 1;
-  }
-  // r = 1, chunk_start = 0 -> 1 <= 4
-  // r = 2, chunk_start = 1 -> 3 <= 4
-  // r = 3, chunk_start = 3 -> 6 <= 4 [done]
+    let t = target as u128;
 
-  let offset = target - chunk_start;
-  // offset = 4 - 3 = 1
+    let mut r = (((8.0 * target as f64 + 1.0).sqrt() - 1.0) / 2.0)
+        .floor() as u128 + 1;
 
-  //  r is the chunk idx, which identifies the range its copied from
+    let offset = t - r * (r - 1) / 2;
 
-  2 * r - 2 - offset
-  // r even so this is evaluated
-  // 2 * 3 - 2 - 1 = 3
+    (2 * r - 2 - offset) as usize
 }
 
 fn parse(_input: &str) -> Params {
