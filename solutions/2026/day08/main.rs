@@ -1,3 +1,7 @@
+#![feature(test)]
+
+extern crate test;
+
 use std::io;
 
 const PADDING: usize = 100_000_000_000_000;
@@ -99,4 +103,27 @@ fn main() {
     let input = io::read_to_string(io::stdin()).expect("failed to read stdin");
     println!("Part 1: {}", part1(&input));
     println!("Part 2: {}", part2(&input));
+}
+
+
+#[cfg(test)]
+mod benches {
+    use test::Bencher;
+
+    const INPUT: &str = include_str!("input.txt");
+
+    #[bench]
+    fn parse(b: &mut Bencher) {
+        b.iter(|| super::parse(INPUT));
+    }
+
+    #[bench]
+    fn part1(b: &mut Bencher) {
+        b.iter(|| super::part1(INPUT));
+    }
+
+    #[bench]
+    fn part2(b: &mut Bencher) {
+        b.iter(|| super::part2(INPUT));
+    }
 }
