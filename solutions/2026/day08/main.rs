@@ -4,12 +4,17 @@ extern crate test;
 
 use std::io;
 
+// Puzzle parameters
 const PADDING: usize = 100_000_000_000_000;
-const LUT_LEN: usize = 2000;
+const PASSWORD_LEN: usize = 16;
+
+// Lookup table layout
+const LUT_OFFSET: usize = 1000;
+const LUT_LEN: usize = 2 * LUT_OFFSET;
 const PAD: usize = 32;
 const TABLE_LEN: usize = LUT_LEN + PAD;
-const LUT: [u8; TABLE_LEN] = make_lut();
-const LUT_OFFSET: usize = 1000;
+
+static LUT: [u8; TABLE_LEN] = make_lut();
 
 const fn make_lut() -> [u8; TABLE_LEN] {
     // 0..1000 -> part1 [1000..2000]
@@ -50,31 +55,10 @@ unsafe fn shuffle_avx2(table: &[u8; 16], idx: &[u8], out: &mut [u8]) {
 }
 
 #[inline(always)]
-const fn isqrt(n: usize) -> usize {
-    if n < 2 {
-        return n;
-    }
-    let mut lo = 0usize;
-    let mut hi = n / 2 + 1;
-
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-
-        if mid == 0 || mid <= n / mid {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-
-    lo - 1
-}
-
-#[inline(always)]
 const fn const_evaluate(idx: usize, k: usize) -> usize {
     let target = idx - k;
 
-    let r = (isqrt(8 * target + 1) - 1) / 2 + 1;
+    let r = ((8 * target + 1).isqrt() - 1) / 2 + 1;
 
     let chunk_start = r * (r - 1) / 2;
     let offset = target - chunk_start;
@@ -85,21 +69,16 @@ const fn const_evaluate(idx: usize, k: usize) -> usize {
 #[derive(Debug)]
 struct Params<'a> {
     seed: &'a [u8],
-    start: usize,
-    length: usize,
+    offset: usize,
 }
 
-fn parse(input: &str) -> Params<'_> {
-    let mut fields = input
-        .lines()
-        .map(|l| l.rsplit_once(' ').expect("bad input").1);
-    let mut next = || fields.next().expect("bad input");
-    let num = |s: &str| s.bytes().fold(0, |n, b| n * 10 + (b - b'0') as usize);
-
+#[inline]
+fn parse(bytes: &[u8]) -> Params<'_> {
+    let digits = &bytes[32..35];
+    let digit = |i: usize| usize::from(digits[i] & 15);
     Params {
-        seed: next().as_bytes(),
-        start: num(next()),
-        length: num(next()),
+        seed: bytes[6..14].try_into().unwrap(),
+        offset: 100 * digit(0) + 10 * digit(1) + digit(2),
     }
 }
 
@@ -116,31 +95,32 @@ fn shuffle(table: &[u8; 16], idx: &[u8], out: &mut [u8]) {
 }
 
 fn solve(params: Params, lut_offset: usize) -> String {
-    let begin = lut_offset + params.start - 1001;
-    let rounded = params.length.next_multiple_of(PAD);
+    let begin = lut_offset + params.offset - 1;
+    let rounded = PASSWORD_LEN.next_multiple_of(PAD);
 
     let mut table = [0u8; 16];
     table[..params.seed.len()].copy_from_slice(params.seed);
 
     let mut out = vec![0u8; rounded];
     shuffle(&table, &LUT[begin..begin + rounded], &mut out);
-    out.truncate(params.length);
+    out.truncate(PASSWORD_LEN);
 
     String::from_utf8(out).unwrap()
 }
 
-fn part1(input: &str) -> String {
-    solve(parse(input), 0)
+fn part1(bytes: &[u8]) -> String {
+    solve(parse(bytes), 0)
 }
 
-fn part2(input: &str) -> String {
-    solve(parse(input), LUT_OFFSET)
+fn part2(bytes: &[u8]) -> String {
+    solve(parse(bytes), LUT_OFFSET)
 }
 
 fn main() {
     let input = io::read_to_string(io::stdin()).expect("failed to read stdin");
-    println!("Part 1: {}", part1(&input));
-    println!("Part 2: {}", part2(&input));
+    let bytes = input.as_bytes();
+    println!("Part 1: {}", part1(&bytes));
+    println!("Part 2: {}", part2(&bytes));
 }
 
 #[cfg(test)]
@@ -148,19 +128,20 @@ mod benches {
     use test::Bencher;
 
     const INPUT: &str = include_str!("input.txt");
+    const BYTES: &[u8] = INPUT.as_bytes();
 
     #[bench]
     fn parse(b: &mut Bencher) {
-        b.iter(|| super::parse(INPUT));
+        b.iter(|| super::parse(BYTES));
     }
 
     #[bench]
     fn part1(b: &mut Bencher) {
-        b.iter(|| super::part1(INPUT));
+        b.iter(|| super::part1(BYTES));
     }
 
     #[bench]
     fn part2(b: &mut Bencher) {
-        b.iter(|| super::part2(INPUT));
+        b.iter(|| super::part2(BYTES));
     }
 }
