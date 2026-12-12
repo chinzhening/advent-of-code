@@ -17,7 +17,7 @@ enum Condition {
     Always,
 }
 
-type Instruction = (i64, Op, Condition);
+type Function = (i64, Op, Condition);
 
 struct Parser<'a> {
     raw: &'a [u8],
@@ -60,7 +60,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_ins(&mut self) -> Instruction {
+    fn parse_ins(&mut self) -> Function {
         self.advance(6); // 'acc = '
 
         let (val, op) = match self.peek(0) {
@@ -101,7 +101,7 @@ impl<'a> Parser<'a> {
         return if is_neg { -acc } else { acc };
     }
 
-    fn parse(&mut self) -> Vec<Instruction> {
+    fn parse(&mut self) -> Vec<Function> {
         let mut instructions = vec![];
 
         while !self.at_end() {
@@ -138,8 +138,8 @@ impl VM {
         self.acc < val
     }
 
-    fn execute(&mut self, instruction: Instruction) {
-        match instruction {
+    fn apply(&mut self, f: Function) {
+        match f {
             (val, Op::Add, Condition::Always) => self.add_to(val),
             (val, Op::Add, Condition::IfLt(b)) if self.lt(b) => self.add_to(val),
             (val, Op::Add, Condition::IfGt(b)) if self.gt(b) => self.add_to(val),
@@ -151,23 +151,87 @@ impl VM {
     }
 }
 
-fn parse(bytes: &[u8]) -> Vec<Instruction> {
+fn preimage(out: &mut Vec<(i64, i64)>, f: &Function) {
+    let (val, op, cond) = f;
+    let mut next: Vec<(i64, i64)> = Vec::with_capacity(out.len() * 2);
+
+    for &(lo, hi) in out.iter() {
+        // inverse affine applied to whole interval
+        let (xlo, xhi) = match op {
+            Op::Add => (lo - val, hi - val),
+            Op::Sub => (val - hi, val - lo),
+        };
+
+        // (x-branch interval, identity-branch interval); empty when lo > hi
+        let ((a, b), (c, d)) = match cond {
+            Condition::Always => ((xlo, xhi), (1, 0)),
+            Condition::IfLt(t) => ((xlo, xhi.min(t - 1)), (lo.max(*t), hi)),
+            Condition::IfGt(t) => ((xlo.max(t + 1), xhi), (lo, hi.min(*t))),
+        };
+
+        if a <= b {
+            next.push((a, b));
+        }
+        if c <= d {
+            next.push((c, d));
+        }
+    }
+
+    // sort and merge overlapping or adjacent intervals
+    next.sort_unstable();
+    let mut merged: Vec<(i64, i64)> = Vec::with_capacity(next.len());
+    for (lo, hi) in next {
+        match merged.last_mut() {
+            Some(last) if lo <= last.1 + 1 => last.1 = last.1.max(hi),
+            _ => merged.push((lo, hi)),
+        }
+    }
+    *out = merged;
+}
+
+fn parse(bytes: &[u8]) -> Vec<Function> {
     let mut parser = Parser::new(bytes);
     parser.parse()
 }
 
 fn part1(bytes: &[u8]) -> i64 {
-    let instructions = parse(bytes);
+    let fns = parse(bytes);
     let mut vm = VM::new(2026);
-    for i in instructions {
-        vm.execute(i);
+    for f in fns {
+        vm.apply(f);
     }
 
     vm.acc
 }
 
-fn part2(bytes: &[u8]) -> String {
-    "TODO".to_string()
+fn part2(bytes: &[u8]) -> usize {
+    let fns = parse(bytes);
+
+    let mut out: Vec<(i64, i64)> = vec![(2026, 2026)];
+
+    // pending run of unconditional instructions, as F(x) = s*x + c
+    let (mut s, mut c) = (1i64, 0i64);
+
+    for f in fns.iter().rev() {
+        match f {
+            (v, Op::Add, Condition::Always) => c += s * v,
+            (v, Op::Sub, Condition::Always) => {
+                c += s * v;
+                s = -s;
+            }
+            _ => {
+                if s != 1 || c != 0 {
+                    let op = if s == 1 { Op::Add } else { Op::Sub };
+                    preimage(&mut out, &(c, op, Condition::Always));
+                    s = 1;
+                    c = 0;
+                }
+                preimage(&mut out, f);
+            }
+        }
+    }
+
+    out.iter().map(|&(lo, hi)| (hi - lo + 1) as usize).sum()
 }
 
 fn main() {
